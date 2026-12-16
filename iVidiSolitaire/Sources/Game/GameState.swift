@@ -12,6 +12,12 @@ struct GameState: Codable, Equatable {
     var recyclesUsed: Int = 0
     /// How many times the player undid a move this game (a win without undo unlocks an achievement).
     var undosUsed: Int = 0
+    /// Identifies the shuffle, so it can be dealt again. Nil for games saved before deals had seeds.
+    var seed: UInt64?
+    /// Whether any card was turned in draw-one mode (a draw-three win must not have used it).
+    var drewOne = false
+    /// The player has already won this exact deal, so playing it again is just for fun.
+    var isReplay = false
 
     init(tableau: [[Card]] = Array(repeating: [], count: 7), foundations: [Suit: [Card]] = [:], stock: [Card] = [], waste: [Card] = [],
          score: Int = 0, moves: Int = 0, elapsedSeconds: Int = 0, recyclesUsed: Int = 0, undosUsed: Int = 0) {
@@ -39,7 +45,13 @@ struct GameState: Codable, Equatable {
         elapsedSeconds = try c.decodeIfPresent(Int.self, forKey: .elapsedSeconds) ?? 0
         recyclesUsed = try c.decodeIfPresent(Int.self, forKey: .recyclesUsed) ?? 0
         undosUsed = try c.decodeIfPresent(Int.self, forKey: .undosUsed) ?? 0
+        seed = try c.decodeIfPresent(UInt64.self, forKey: .seed)
+        drewOne = try c.decodeIfPresent(Bool.self, forKey: .drewOne) ?? false
+        isReplay = try c.decodeIfPresent(Bool.self, forKey: .isReplay) ?? false
     }
+
+    /// Started and not finished. Restarting puts the moves back to zero, but it's still the same game.
+    var isInProgress: Bool { !isWon && (moves > 0 || undosUsed > 0) }
 
     var isWon: Bool {
         foundations.values.reduce(0) { $0 + $1.count } == 52

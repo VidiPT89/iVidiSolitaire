@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 /// Everything the board needs to run an Academy exercise instead of a game.
@@ -17,6 +18,7 @@ struct BoardView: View {
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.requestReview) private var requestReview
     @State private var showSettings = false
     @State private var showStats = false
     @State private var confirmNewGame = false
@@ -27,8 +29,8 @@ struct BoardView: View {
 
     private let practice: PracticeConfig?
 
-    init(startFresh: Bool = false) {
-        _game = StateObject(wrappedValue: GameModel(startFresh: startFresh))
+    init(slot: GameSlot = .main, startFresh: Bool = false) {
+        _game = StateObject(wrappedValue: GameModel(slot: slot, startFresh: startFresh))
         practice = nil
     }
 
@@ -46,7 +48,7 @@ struct BoardView: View {
     private var lang: AppLanguage { appSettings.language }
     private var theme: TableTheme { appSettings.tableTheme }
     private var textColor: Color { theme.textColor(systemScheme) }
-    private var boardScheme: ColorScheme { theme.isLight(systemScheme) ? .light : .dark }
+    private var boardScheme: ColorScheme { theme.surfaceScheme(systemScheme) }
 
     private let horizontalPadding: CGFloat = 8
     private let columnSpacing: CGFloat = 5
@@ -59,7 +61,7 @@ struct BoardView: View {
             let layout = BoardLayout(
                 metrics: metrics,
                 tableauHeight: tableauHeight,
-                drawThree: game.settings.drawMode == .drawThree,
+                drawThree: game.rules.drawMode == .drawThree,
                 leftHanded: appSettings.leftHanded
             )
 
@@ -120,12 +122,27 @@ struct BoardView: View {
             .onPreferenceChange(PileFramePreferenceKey.self) { pileFrames = $0 }
             .environment(\.colorScheme, boardScheme)
             .environment(\.cardBackStyle, appSettings.cardBack)
+            .environment(\.fourColorDeck, appSettings.fourColors)
             .environment(\.appLanguage, lang)
         }
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { game.resume() } else { game.pause() }
+            if phase == .active {
+                game.resume()
+            } else {
+                // The system can take a touch away without ending the drag.
+                dragPreview = nil
+                dropTarget = nil
+                game.pause()
+            }
         }
+        .onChange(of: game.coachTip) { _, tip in
+            guard let tip else { return }
+            var text = L10n.coachText(tip.kind, lang)
+            if case .hint = tip.kind, let destination = game.hint?.destination { text += " " + L10n.pileName(destination, lang) }
+            AccessibilityNotification.Announcement(text).post()
+        }
+        .task(id: game.winResult) { await askForReviewIfDeserved() }
         .onDisappear { game.pause() }
         .onAppear { game.resume() }
         .sheet(isPresented: $showSettings) {
@@ -134,19 +151,51 @@ struct BoardView: View {
         .sheet(isPresented: $showStats) {
             StatsView().environmentObject(appSettings)
         }
-        .confirmationDialog(L10n.t(.newGameConfirm, lang), isPresented: $confirmNewGame, titleVisibility: .visible) {
-            Button(L10n.t(.newGame, lang), role: .destructive) { game.newGame() }
+        .confirmationDialog(
+            L10n.t(game.isDaily ? .daily : .newGameConfirm, lang),
+            isPresented: $confirmNewGame,
+            titleVisibility: .visible
+        ) {
+            if game.canRestart {
+                Button(L10n.t(.restart, lang)) { game.restart() }
+            }
+            Button(L10n.t(.review, lang)) { game.startReview() }
+            if !game.isDaily {
+                Button(L10n.t(.newGame, lang), role: .destructive) { game.newGame() }
+            }
             Button(L10n.t(.cancel, lang), role: .cancel) {}
         } message: {
-            Text(L10n.t(.newGameConfirmMessage, lang))
+            if !game.isDaily && !game.state.isReplay { Text(L10n.t(.newGameConfirmMessage, lang)) }
         }
         .overlay {
             if let result = game.winResult {
-                WinOverlay(result: result, onPlayAgain: { game.newGame() }, onMenu: { dismiss() })
+                WinOverlay(
+                    result: result,
+                    daily: dailyDay,
+                    onPlayAgain: { game.newGame() },
+                    onReplay: game.state.seed == nil ? nil : { game.replay() },
+                    onMenu: { dismiss() }
+                )
                     .environmentObject(appSettings)
                     .transition(.opacity)
             }
         }
+    }
+
+    private var dailyDay: String? {
+        if case .daily(let day) = game.slot { return day }
+        return nil
+    }
+
+    /// Asks for an App Store rating once per version, after a few wins and once the celebration has been seen.
+    private func askForReviewIfDeserved() async {
+        guard game.winResult != nil, StatsStore().load().gamesWon >= 3,
+              let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              GameStateStore.defaults.string(forKey: "iVidiSolitaire.reviewAskedVersion") != version else { return }
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        guard !Task.isCancelled, game.winResult != nil else { return }
+        GameStateStore.defaults.set(version, forKey: "iVidiSolitaire.reviewAskedVersion")
+        requestReview()
     }
 
     // MARK: - Sizing
@@ -218,8 +267,10 @@ struct BoardView: View {
     private func cardGesture(card: Card, source: PileKind, layout: BoardLayout) -> AnyGesture<DragGesture.Value> {
         AnyGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("board"))
             .onChanged { value in
-                guard card.isFaceUp, !game.isAutoCompleting else { return }
+                guard card.isFaceUp, !game.isAutoCompleting, !game.isReviewing else { return }
                 guard dragPreview != nil || hypot(value.translation.width, value.translation.height) > tapMoveThreshold else { return }
+                // Left over from a drag that was interrupted: this is another card.
+                if dragPreview?.cards.first?.id != card.id { dragPreview = nil }
                 if dragPreview == nil {
                     guard let run = game.state.run(startingAt: card.id, in: source),
                           let location = game.state.location(of: card.id),
@@ -300,6 +351,8 @@ struct BoardView: View {
         }
         .foregroundStyle(textColor)
         .padding(.horizontal, 12)
+        // The bar has to fit the screen's width: past this size it would push the table off the edge.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private func circleButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -315,7 +368,20 @@ struct BoardView: View {
     /// The solved/stuck banner, or else the coach's latest tip, floating over the empty space under the tableau.
     @ViewBuilder
     private var bottomNotice: some View {
-        if game.autoCompleteAvailable || game.isStuck {
+        if game.isReviewing {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(L10n.t(.reviewing, lang)).font(.footnote.weight(.semibold))
+            }
+            .foregroundStyle(textColor)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(.ultraThinMaterial, in: Capsule())
+        } else if let tip = game.coachTip, case .review = tip.kind {
+            // The answer the player asked for comes before the banner they asked it from.
+            coachToast(tip)
+                .id(tip.id)
+        } else if game.autoCompleteAvailable || game.isStuck {
             banner
         } else if let tip = game.coachTip {
             coachToast(tip)
@@ -328,6 +394,7 @@ struct BoardView: View {
         let isPraise: Bool = { if case .verdict(let v) = tip.kind { return v.isPraise } else { return false } }()
         let icon = switch tip.kind {
         case .hint: "lightbulb.fill"
+        case .review: "clock.arrow.circlepath"
         case .verdict: isPraise ? "hand.thumbsup.fill" : "graduationcap.fill"
         }
         return Button { game.dismissTip() } label: {
@@ -449,32 +516,59 @@ struct BoardView: View {
             suggestionBanner(
                 icon: "exclamationmark.triangle.fill",
                 text: L10n.t(.noMovesMessage, lang),
-                actionTitle: L10n.t(.newGame, lang),
+                actionTitle: L10n.t(.review, lang),
                 tint: AnyShapeStyle(Color(red: 0.75, green: 0.18, blue: 0.15))
-            ) { game.newGame() }
+            ) { game.startReview() }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
-    private var toolbarItems: [(icon: String, title: String, disabled: Bool, highlighted: Bool, action: () -> Void)] {
-        [
-            ("arrow.uturn.backward", L10n.t(.undo, lang), !game.canUndo, false, { game.undo() }),
-            ("lightbulb.fill", L10n.t(.hint, lang), game.isAutoCompleting, false, { game.requestHint() }),
-            ("wand.and.stars", L10n.t(.autoComplete, lang), !game.autoCompleteAvailable, game.autoCompleteAvailable, { game.autoComplete() }),
-            ("plus.rectangle.on.rectangle", L10n.t(.newGame, lang), game.isAutoCompleting, false, { requestNewGame() }),
+    private struct BarItem {
+        let icon: String
+        let title: String
+        let shortcut: KeyboardShortcut
+        var disabled = false
+        var highlighted = false
+        let action: () -> Void
+    }
+
+    private var toolbarItems: [BarItem] {
+        let busy = game.isAutoCompleting || game.isReviewing
+        return [
+            BarItem(icon: "arrow.uturn.backward", title: L10n.t(.undo, lang), shortcut: KeyboardShortcut("z"),
+                        disabled: !game.canUndo) { game.undo() },
+            BarItem(icon: "lightbulb.fill", title: L10n.t(.hint, lang), shortcut: KeyboardShortcut("h", modifiers: []),
+                        disabled: busy) { game.requestHint() },
+            BarItem(icon: "wand.and.stars", title: L10n.t(.autoComplete, lang), shortcut: KeyboardShortcut("f", modifiers: []),
+                        disabled: !game.autoCompleteAvailable, highlighted: game.autoCompleteAvailable) { game.autoComplete() },
+            game.isDaily
+                ? BarItem(icon: "arrow.counterclockwise", title: L10n.t(.restartShort, lang), shortcut: KeyboardShortcut("n"),
+                              disabled: !game.canRestart) { confirmNewGame = true }
+                : BarItem(icon: "plus.rectangle.on.rectangle", title: L10n.t(.newGame, lang), shortcut: KeyboardShortcut("n"),
+                              disabled: busy) { requestNewGame() },
         ]
+    }
+
+    /// The space bar turns the stock on a hardware keyboard.
+    private var drawShortcut: some View {
+        Button("") { game.drawFromStock() }
+            .keyboardShortcut(.space, modifiers: [])
+            .opacity(0)
+            .accessibilityHidden(true)
     }
 
     private var toolbar: some View {
         HStack(spacing: 0) {
             ForEach(Array(toolbarItems.enumerated()), id: \.offset) { _, item in
-                toolbarButton(item.icon, item.title, disabled: item.disabled, highlighted: item.highlighted, action: item.action)
+                toolbarButton(item)
                     .frame(maxWidth: .infinity)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.vertical, 10)
         .padding(.horizontal, 6)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(drawShortcut)
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
     }
@@ -482,30 +576,33 @@ struct BoardView: View {
     private var verticalToolbar: some View {
         VStack(spacing: 14) {
             ForEach(Array(toolbarItems.enumerated()), id: \.offset) { _, item in
-                toolbarButton(item.icon, item.title, disabled: item.disabled, highlighted: item.highlighted, action: item.action)
+                toolbarButton(item)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .frame(width: 76)
+        .background(drawShortcut)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func toolbarButton(_ icon: String, _ title: String, disabled: Bool, highlighted: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func toolbarButton(_ item: BarItem) -> some View {
+        Button(action: item.action) {
             VStack(spacing: 4) {
-                Image(systemName: icon)
+                Image(systemName: item.icon)
                     .font(.system(size: 19, weight: .semibold))
-                    .symbolEffect(.pulse, isActive: highlighted)
-                Text(title)
+                    .symbolEffect(.pulse, isActive: item.highlighted)
+                Text(item.title)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(highlighted ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(textColor.opacity(disabled ? 0.3 : 1)))
+            .foregroundStyle(item.highlighted ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(textColor.opacity(item.disabled ? 0.3 : 1)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
+        .keyboardShortcut(item.shortcut)
+        .disabled(item.disabled)
     }
 
     private func suggestionBanner(icon: String, text: String, actionTitle: String, tint: AnyShapeStyle, action: @escaping () -> Void) -> some View {
@@ -532,7 +629,7 @@ struct BoardView: View {
     }
 
     private func requestNewGame() {
-        if game.state.moves > 0 && !game.state.isWon {
+        if game.state.isInProgress {
             confirmNewGame = true
         } else {
             game.newGame()

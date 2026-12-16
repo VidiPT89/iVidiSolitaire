@@ -50,6 +50,7 @@ final class StoreScreenshotTests: XCTestCase {
                     ("3-coach", .felt, .ember, { AnyView(self.gameWithCoachTip()) }),
                     ("4-hint", .ocean, .navy, { AnyView(self.gameWithHint()) }),
                     ("5-solved", .ember, .ember, { AnyView(self.solvedExercise()) }),
+                    ("7-daily", .ocean, .navy, { AnyView(self.dailyScreen()) }),
                     ("6-win", .wine, .onyx, { AnyView(self.winScreen()) }),
                 ]
                 for (name, theme, back, makeView) in screens {
@@ -89,21 +90,12 @@ final class StoreScreenshotTests: XCTestCase {
 
     // MARK: - Prepared moments
 
-    private struct SeededGenerator: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state = state &* 6364136223846793005 &+ 1442695040888963407
-            return state
-        }
-    }
-
     /// A game played forward a few moves from a fixed shuffle, so every run shows the same board.
     private func midGame(seed: UInt64, steps: Int) -> GameState {
-        var generator = SeededGenerator(state: seed)
-        var state = GameState.newDeal(deck: Card.standardDeck().shuffled(using: &generator))
+        var state = Deals.deal(seed: seed)
         let settings = GameSettings()
         for _ in 0..<steps {
-            if let move = state.usefulMoves().first { state.apply(move) } else { state.draw(settings) }
+            if case .move(let move) = state.advice(settings).first { state.apply(move) } else { state.draw(settings) }
         }
         state.elapsedSeconds = 214
         return state
@@ -156,7 +148,7 @@ final class StoreScreenshotTests: XCTestCase {
 
     private func gameWithHint() -> some View {
         let state = findGame { state in
-            guard state.waste.count >= 3, let move = state.usefulMoves().first,
+            guard state.waste.count >= 3, let move = state.recommendedMove(),
                   case .reveal = state.hintReason(for: move) else { return false }
             return state.tableau.contains { $0.filter(\.isFaceUp).count >= 3 }
         }
@@ -164,6 +156,15 @@ final class StoreScreenshotTests: XCTestCase {
         let game = GameModel()
         game.requestHint()
         return NavigationStack { BoardView(game: game) }
+    }
+
+    /// The calendar with a few days already won.
+    private func dailyScreen() -> some View {
+        for offset in [1, 2, 3, 4, 6, 7, 9] {
+            let date = DailyChallenge.calendar.date(byAdding: .day, value: -offset, to: Date())!
+            DailyChallenge.record(180 + offset * 17, for: DailyChallenge.day(for: date))
+        }
+        return NavigationStack { DailyView(onPlay: { _ in }) }
     }
 
     private func winScreen() -> some View {

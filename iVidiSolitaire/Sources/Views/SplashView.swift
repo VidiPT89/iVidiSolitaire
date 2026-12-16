@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SplashView: View {
     @EnvironmentObject var appSettings: AppSettingsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showMenu = false
     @State private var logoScale: CGFloat = 0.7
     @State private var logoOpacity: Double = 0
@@ -13,13 +14,14 @@ struct SplashView: View {
         ZStack {
             if showMenu {
                 MenuView()
-                    .transition(.opacity.combined(with: .scale(scale: 1.03)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.03)))
             } else {
                 splash
                     .transition(.opacity)
             }
         }
         .environment(\.cardBackStyle, appSettings.cardBack)
+        .environment(\.fourColorDeck, appSettings.fourColors)
         .environment(\.appLanguage, lang)
         .animation(.easeInOut(duration: 0.5), value: showMenu)
     }
@@ -52,7 +54,7 @@ struct SplashView: View {
             }
         }
         .onAppear {
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.65)) {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.65)) {
                 logoScale = 1
                 logoOpacity = 1
             }

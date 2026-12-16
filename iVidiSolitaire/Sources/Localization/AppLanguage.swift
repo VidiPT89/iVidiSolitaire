@@ -48,6 +48,7 @@ final class AppSettingsStore: ObservableObject {
     @AppStorage("iVidiSolitaire.tableTheme") var tableThemeRaw: String = TableTheme.ember.rawValue
     @AppStorage("iVidiSolitaire.cardBack") var cardBackRaw: String = CardBackStyle.ember.rawValue
     @AppStorage("iVidiSolitaire.leftHanded") var leftHanded: Bool = false
+    @AppStorage("iVidiSolitaire.fourColors") var fourColors: Bool = false
     @AppStorage(AppPreferences.soundKey) var soundEnabled: Bool = true
     @AppStorage(AppPreferences.hapticsKey) var hapticsEnabled: Bool = true
     @AppStorage(AppPreferences.coachKey) var coachEnabled: Bool = true

@@ -2,9 +2,14 @@ import SwiftUI
 
 struct WinOverlay: View {
     let result: WinResult
+    /// Set when the game was the daily challenge.
+    var daily: String?
     let onPlayAgain: () -> Void
+    /// Deals the same game again; nil when it can't be repeated.
+    var onReplay: (() -> Void)?
     let onMenu: () -> Void
     @EnvironmentObject var appSettings: AppSettingsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
     private var lang: AppLanguage { appSettings.language }
@@ -13,7 +18,7 @@ struct WinOverlay: View {
         ZStack {
             Color.black.opacity(appeared ? 0.55 : 0).ignoresSafeArea()
 
-            SuitConfetti().ignoresSafeArea()
+            if !reduceMotion { SuitConfetti().ignoresSafeArea() }
 
             VStack(spacing: 18) {
                 Image(systemName: "trophy.fill")
@@ -21,9 +26,11 @@ struct WinOverlay: View {
                     .foregroundStyle(Theme.accentGradient)
                     .symbolEffect(.bounce, value: appeared)
 
-                Text(L10n.t(.youWon, lang))
+                Text(L10n.t(daily == nil ? .youWon : .dailyComplete, lang))
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(Theme.cream)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.7)
 
                 HStack(spacing: 10) {
                     stat(icon: "star.fill", value: "\(result.score)", label: L10n.t(.score, lang), record: result.isBestScore)
@@ -37,20 +44,32 @@ struct WinOverlay: View {
                         .foregroundStyle(Theme.gold)
                 }
 
+                if daily != nil {
+                    let streak = DailyChallenge.streak()
+                    if streak > 0 {
+                        Label("\(L10n.t(.dailyStreak, lang)): \(streak)", systemImage: "flame.fill")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Theme.gold)
+                    }
+                }
+
                 VStack(spacing: 10) {
-                    Button(action: onPlayAgain) {
-                        Text(L10n.t(.playAgain, lang))
+                    Button(action: daily == nil ? onPlayAgain : onMenu) {
+                        Text(L10n.t(daily == nil ? .playAgain : .close, lang))
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .background(Theme.accentGradient, in: Capsule())
                     }
-                    Button(action: onMenu) {
-                        Text(L10n.t(.backToMenu, lang))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.cream.opacity(0.85))
-                            .padding(.vertical, 6)
+                    if let daily {
+                        ShareLink(item: shareText(daily)) { secondary(.share) }
+                    }
+                    if let onReplay {
+                        Button(action: onReplay) { secondary(.replayDeal) }
+                    }
+                    if daily == nil {
+                        Button(action: onMenu) { secondary(.backToMenu) }
                     }
                 }
                 .buttonStyle(.plain)
@@ -67,9 +86,23 @@ struct WinOverlay: View {
             .scaleEffect(appeared ? 1 : 0.85)
             .opacity(appeared ? 1 : 0)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
         .onAppear {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { appeared = true }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.75)) { appeared = true }
         }
+    }
+
+    private func secondary(_ key: L10nKey) -> some View {
+        Text(L10n.t(key, lang))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.cream.opacity(0.85))
+            .padding(.vertical, 6)
+    }
+
+    private func shareText(_ day: String) -> String {
+        L10n.format(.shareDaily, lang, day, L10n.time(result.seconds), result.moves)
+            + " https://apps.apple.com/app/id6836611159"
     }
 
     private func stat(icon: String, value: String, label: String, record: Bool) -> some View {

@@ -9,12 +9,20 @@ struct CardView: View {
 
     @Environment(\.cardBackStyle) private var backStyle
     @Environment(\.appLanguage) private var language
+    @Environment(\.fourColorDeck) private var fourColors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var flipAngle: Double = 0
     @State private var hintPulse = false
 
     private var height: CGFloat { width * CardMetrics.aspect }
     private var cornerRadius: CGFloat { width * 0.11 }
-    private var inkColor: Color { card.suit.isRed ? Theme.cardRed : Theme.ink }
+    private var inkColor: Color {
+        switch card.suit {
+        case .diamonds where fourColors: return Theme.cardBlue
+        case .clubs where fourColors: return Theme.cardGreen
+        default: return card.suit.isRed ? Theme.cardRed : Theme.ink
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -41,8 +49,8 @@ struct CardView: View {
         )
         .scaleEffect(isLifted ? 1.06 : (isHinted && hintPulse ? 1.05 : 1.0))
         .rotation3DEffect(.degrees(flipAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.4)
-        .keyframeAnimator(initialValue: CGFloat(0), trigger: shakeTrigger) { content, offset in
-            content.offset(x: offset)
+        .keyframeAnimator(initialValue: CGFloat(0), trigger: shakeTrigger) { [reduceMotion] content, offset in
+            content.offset(x: reduceMotion ? 0 : offset)
         } keyframes: { _ in
             KeyframeTrack {
                 LinearKeyframe(-7, duration: 0.05)
@@ -57,7 +65,7 @@ struct CardView: View {
             startHintPulse(isHinted)
         }
         .onChange(of: card.isFaceUp) { _, newValue in
-            withAnimation(.easeInOut(duration: 0.3)) { flipAngle = newValue ? 180 : 0 }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { flipAngle = newValue ? 180 : 0 }
         }
         .onChange(of: isHinted) { _, newValue in startHintPulse(newValue) }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isLifted)
@@ -66,7 +74,7 @@ struct CardView: View {
     }
 
     private func startHintPulse(_ on: Bool) {
-        if on {
+        if on && !reduceMotion {
             withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) { hintPulse = true }
         } else {
             hintPulse = false

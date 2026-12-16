@@ -11,7 +11,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(L10n.t(.game, lang)) {
+                Section {
+                    Toggle(L10n.t(.winnableOnly, lang), isOn: $gameSettings.winnableOnly)
                     Picker(L10n.t(.drawMode, lang), selection: $gameSettings.drawMode) {
                         Text(L10n.t(.drawOne, lang)).tag(DrawMode.drawOne)
                         Text(L10n.t(.drawThree, lang)).tag(DrawMode.drawThree)
@@ -29,6 +30,10 @@ struct SettingsView: View {
                             }
                         }
                     }
+                } header: {
+                    Text(L10n.t(.game, lang))
+                } footer: {
+                    Text(L10n.t(.gameFooter, lang))
                 }
 
                 Section(L10n.t(.table, lang)) {
@@ -58,10 +63,15 @@ struct SettingsView: View {
                                         )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityElement()
+                                .accessibilityLabel(L10n.cardBackName(style, lang))
+                                .accessibilityAddTraits(appSettings.cardBack == style ? [.isButton, .isSelected] : .isButton)
+                                .accessibilityAction { appSettings.cardBack = style }
                             }
                         }
                         .padding(.vertical, 6)
                     }
+                    Toggle(L10n.t(.fourColors, lang), isOn: $appSettings.fourColors)
                 }
 
                 Section {
@@ -145,5 +155,6 @@ struct SettingsView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -484,8 +484,4 @@ enum AcademyProgress {
     static func completedLessons(in all: [String: Int] = stars()) -> Int {
         Academy.lessons.filter { stars(for: $0, in: all) > 0 }.count
     }
-
-    static func reset() {
-        GameStateStore.defaults.removeObject(forKey: key)
-    }
 }

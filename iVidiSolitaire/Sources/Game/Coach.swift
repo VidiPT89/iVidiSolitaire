@@ -43,6 +43,10 @@ enum HintReason: Equatable {
     case uncover(Card)
     case freeColumn(Card)
     case drawStock
+    /// There are moves on the board, but the card that wins the game is in the stock.
+    case drawForPlan
+    /// Rearranges the board so another card can be played next.
+    case prepare(Card)
 }
 
 extension GameState {
@@ -75,8 +79,20 @@ extension GameState {
 
     private var revealingMoves: [Move] { usefulMoves().filter { reveals($0) } }
 
-    /// The coach's view of a move, judged on the board as it was before the move.
-    func coachVerdict(for action: PlayerAction) -> CoachVerdict? {
+    /// The coach's view of a move, judged on the board as it was before the move. The move the hint
+    /// would have suggested is never criticised.
+    func coachVerdict(for action: PlayerAction, settings: GameSettings = GameSettings()) -> CoachVerdict? {
+        guard let verdict = verdict(for: action) else { return nil }
+        if !verdict.isPraise, action == advice(settings).first { return nil }
+        return verdict
+    }
+
+    /// What's wrong with a move, if anything.
+    func objection(to action: PlayerAction) -> CoachVerdict? {
+        verdict(for: action).flatMap { $0.isPraise ? nil : $0 }
+    }
+
+    private func verdict(for action: PlayerAction) -> CoachVerdict? {
         guard case .move(let move) = action else {
             if let missed = usefulMoves().first(where: { reveals($0) || $0.destination.isFoundation }), let card = movingCard(missed) {
                 return .drewWithMoves(card)
@@ -128,6 +144,7 @@ extension GameState {
             guard let baseIndex = tableau[column].firstIndex(where: \.isFaceUp), baseIndex > 0 else { continue }
             let base = tableau[column][baseIndex]
             guard Self.canStack(base, on: card) else { continue }
+            if baseIndex == tableau[column].count - 1, canPlaceOnFoundation(base) { continue }
             let otherSpot = tableau.indices.contains { other in
                 other != column && other != sourceColumn && Self.canStack(base, on: tableau[other].last)
             }
@@ -137,14 +154,17 @@ extension GameState {
     }
 
     /// Why the best useful move is worth making, for the hint text.
-    func hintReason(for move: Move?) -> HintReason {
-        guard let move, let location = location(of: move.cardID) else { return .drawStock }
+    func hintReason(for move: Move) -> HintReason {
+        guard let location = location(of: move.cardID) else { return .drawStock }
         let card = pile(location.pile)[location.index]
         if move.destination.isFoundation { return .toFoundation(card) }
         if reveals(move) { return .reveal(card) }
         if move.source == .waste { return .fromWaste(card) }
         if isEmptyingColumn(move) { return .freeColumn(card) }
-        return .uncover(card)
+        if case .tableau(let column) = move.source, location.index > 0, canPlaceOnFoundation(tableau[column][location.index - 1]) {
+            return .uncover(card)
+        }
+        return .prepare(card)
     }
 }
 

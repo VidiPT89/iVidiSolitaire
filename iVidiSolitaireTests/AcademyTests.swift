@@ -148,11 +148,56 @@ final class AcademyTests: XCTestCase {
         XCTAssertNil(state.coachVerdict(for: .move(Move(cardID: five.id, source: .tableau(0), destination: .tableau(1)))))
     }
 
-    func testHintExplainsItself() {
+    func testHintExplainsItself() throws {
         let state = Academy.lesson(id: "aces")!.exercises[0].makeState()
-        let move = state.usefulMoves().first
+        let move = try XCTUnwrap(state.usefulMoves().first)
         guard case .toFoundation(let card) = state.hintReason(for: move) else { return XCTFail() }
         XCTAssertEqual(card.code, "AH")
         XCTAssertFalse(L10n.coachText(.hint(state.hintReason(for: move)), .portuguese).isEmpty)
+    }
+
+    func testTheAcademySuggestsTheLessonBehindRepeatedWarnings() {
+        XCTAssertNil(CoachLog.suggestion())
+        for _ in 0..<CoachLog.threshold { CoachLog.record("kings") }
+        CoachLog.record("stock")
+        XCTAssertEqual(CoachLog.suggestion()?.lesson.id, "kings")
+        XCTAssertEqual(CoachLog.suggestion()?.count, CoachLog.threshold)
+        CoachLog.clear("kings")
+        XCTAssertNil(CoachLog.suggestion())
+    }
+
+    func testEveryCoachWarningBelongsToALesson() {
+        let card = card("5H")
+        let verdicts: [CoachVerdict] = [.foundationTooSoon(waiting: card), .emptiedWithoutKing, .missedTallerColumn(card), .missedReveal(card),
+                                        .drewWithMoves(card), .uncoveredFoundationCard, .choseTallestColumn]
+        for verdict in verdicts { XCTAssertNotNil(Academy.lesson(id: verdict.lessonID), verdict.lessonID) }
+    }
+
+    func testRepeatingTheSameSlipIsLoggedOnce() {
+        var state = GameState()
+        for suit in Suit.allCases { state.foundations[suit] = [] }
+        state.tableau[0] = [card("2C", up: false), card("AH")]
+        state.stock = ["9C", "9D", "9S", "9H", "KC"].map { card($0, up: false) }
+        GameStateStore.saveState(state)
+        let game = GameModel()
+        for _ in 0..<4 { game.drawFromStock() }
+        XCTAssertNil(CoachLog.suggestion())
+    }
+
+    func testPortugueseUsesTheRightArticleForQueens() {
+        XCTAssertTrue(L10n.coachText(.hint(.reveal(card("QH"))), .portuguese).hasPrefix("Move a Q"))
+        XCTAssertTrue(L10n.coachText(.hint(.reveal(card("KH"))), .portuguese).hasPrefix("Move o K"))
+    }
+
+    func testCoachDoesNotCallACardStrandedWhenItCanGoUp() {
+        var state = GameState()
+        for suit in Suit.allCases { state.foundations[suit] = [] }
+        state.foundations[.clubs] = ["AC", "2C", "3C"].map { card($0) }
+        state.foundations[.hearts] = ["AH", "2H", "3H", "4H"].map { card($0) }
+        let five = card("5H")
+        state.tableau[0] = [five]
+        state.tableau[1] = [card("9S", up: false), card("4C")]
+        let verdict = state.objection(to: .move(Move(cardID: five.id, source: .tableau(0), destination: .foundation(.hearts))))
+        if case .foundationTooSoon = verdict { XCTFail("4♣ can go to its own foundation") }
     }
 }

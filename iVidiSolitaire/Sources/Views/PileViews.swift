@@ -61,7 +61,7 @@ struct StockView: View {
         let stock = game.state.stock
         ZStack {
             PilePlaceholder(metrics: metrics, color: context.textColor, glowing: game.hint?.stock == true && stock.isEmpty) {
-                Image(systemName: game.state.canRecycle(game.settings) || game.state.waste.isEmpty ? "arrow.counterclockwise" : "xmark")
+                Image(systemName: game.state.canRecycle(game.rules) || game.state.waste.isEmpty ? "arrow.counterclockwise" : "xmark")
                     .font(.system(size: metrics.width * 0.34, weight: .semibold))
             }
 
@@ -79,7 +79,7 @@ struct StockView: View {
         }
         .frame(width: metrics.width, height: metrics.height)
         .overlay(alignment: .bottom) {
-            if !stock.isEmpty || game.settings.recycleMode == .limited {
+            if !stock.isEmpty || game.rules.recycleMode == .limited {
                 badge
                     .offset(y: -metrics.width * 0.06)
             }
@@ -95,7 +95,7 @@ struct StockView: View {
 
     private var badge: some View {
         let stock = game.state.stock
-        let settings = game.settings
+        let settings = game.rules
         let text: String = {
             if !stock.isEmpty { return "\(stock.count)" }
             return "\(max(settings.recycleLimit - game.state.recyclesUsed, 0))↺"
@@ -154,6 +154,7 @@ struct FoundationView: View {
     @ObservedObject var game: GameModel
     let suit: Suit
     let context: PileContext
+    @Environment(\.appLanguage) private var language
 
     var body: some View {
         let kind = PileKind.foundation(suit)
@@ -171,10 +172,14 @@ struct FoundationView: View {
                     .transition(.identity)
                     .allowsHitTesting(card.id == pile.last?.id && !game.isHidden(card, context))
                     .gesture(context.cardGesture(card, kind))
+                    .accessibilityHidden(true)
             }
             if glowing { TargetGlow(metrics: context.metrics) }
         }
         .frame(width: context.metrics.width, height: context.metrics.height)
+        .accessibilityElement()
+        .accessibilityLabel("\(L10n.t(.foundation, language)), \(L10n.suitName(suit, language))")
+        .accessibilityValue(pile.last.map { L10n.cardName($0, language) } ?? "–")
         .reportPileFrame(kind)
     }
 }

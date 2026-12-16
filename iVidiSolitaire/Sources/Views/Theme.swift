@@ -7,6 +7,8 @@ enum Theme {
     static let charcoal = Color(red: 0.11, green: 0.10, blue: 0.10)
     static let cream = Color(red: 0.98, green: 0.95, blue: 0.90)
     static let cardRed = Color(red: 0.80, green: 0.11, blue: 0.13)
+    static let cardBlue = Color(red: 0.07, green: 0.33, blue: 0.74)
+    static let cardGreen = Color(red: 0.04, green: 0.43, blue: 0.22)
     static let gold = Color(red: 1.00, green: 0.80, blue: 0.30)
 
     static let gradient = LinearGradient(
@@ -47,6 +49,9 @@ enum TableTheme: String, CaseIterable, Identifiable {
     }
 
     func textColor(_ scheme: ColorScheme) -> Color { isLight(scheme) ? Theme.ink : Theme.cream }
+
+    /// The scheme for whatever sits on the table, so panels and titles stay readable on dark cloth in light mode.
+    func surfaceScheme(_ scheme: ColorScheme) -> ColorScheme { isLight(scheme) ? .light : .dark }
 }
 
 /// Felt-like table surface: a soft gradient, a pool of light in the middle, fine cloth grain
@@ -128,5 +133,17 @@ extension EnvironmentValues {
     var cardBackStyle: CardBackStyle {
         get { self[CardBackStyleKey.self] }
         set { self[CardBackStyleKey.self] = newValue }
+    }
+}
+
+private struct FourColorDeckKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Diamonds in blue and clubs in green, so every suit has its own colour.
+    var fourColorDeck: Bool {
+        get { self[FourColorDeckKey.self] }
+        set { self[FourColorDeckKey.self] = newValue }
     }
 }

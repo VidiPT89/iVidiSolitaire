@@ -1,7 +1,6 @@
 import SwiftUI
 
 enum L10nKey: String {
-    case appName
     case newGame
     case continueGame
     case undo
@@ -77,18 +76,41 @@ enum L10nKey: String {
     case lessonCompleteMessage
     case keyIdea
     case coach
-    case gameCenter
     case leaderboards
-    case backToAcademy
     case tryAgainHint
     case yourTurn
     case privacyPolicy
+    case winnableOnly
+    case gameFooter
+    case fourColors
+    case daily
+    case dailySubtitle
+    case dailyDoneToday
+    case dailyPlayToday
+    case dailyStreak
+    case dailyWon
+    case today
+    case dailyRules
+    case dailyReplaceTitle
+    case dailyReplaceMessage
+    case previousMonth
+    case nextMonth
+    case restart
+    case restartShort
+    case replayDeal
+    case review
+    case reviewing
+    case share
+    case shareDaily
+    case dailyComplete
+    case recommended
+    case recommendedReason
+    case foundation
 }
 
 enum L10n {
     private static let strings: [AppLanguage: [L10nKey: String]] = [
         .portuguese: [
-            .appName: "iVidiSolitaire",
             .newGame: "Novo Jogo",
             .continueGame: "Continuar",
             .undo: "Anular",
@@ -99,9 +121,9 @@ enum L10n {
             .score: "Pontos",
             .moves: "Jogadas",
             .time: "Tempo",
-            .drawMode: "Modo de Compra",
-            .drawOne: "Virar 1 Carta",
-            .drawThree: "Virar 3 Cartas",
+            .drawMode: "Cartas a Virar",
+            .drawOne: "Uma",
+            .drawThree: "Três",
             .recycles: "Voltas ao Baralho",
             .unlimited: "Ilimitadas",
             .limited: "Limitadas",
@@ -150,7 +172,7 @@ enum L10n {
             .themeFelt: "Feltro",
             .themeOcean: "Oceano",
             .themeWine: "Vinho",
-            .stock: "Baralho",
+            .stock: "Monte",
             .academy: "Academia",
             .academySubtitle: "Aprende a ganhar mais jogos",
             .lessonsDone: "%d de %d lições",
@@ -164,15 +186,38 @@ enum L10n {
             .lessonCompleteMessage: "Agora experimenta numa partida a sério: o treinador avisa-te quando há uma jogada melhor.",
             .keyIdea: "A ideia",
             .coach: "Treinador na mesa",
-            .gameCenter: "Game Center",
             .leaderboards: "Classificações do Game Center",
-            .backToAcademy: "Academia",
             .tryAgainHint: "Tenta outra vez.",
             .yourTurn: "Faz a jogada no tabuleiro.",
             .privacyPolicy: "Política de privacidade",
+            .winnableOnly: "Só jogos com solução",
+            .gameFooter: "Os jogos com solução começam na próxima distribuição. O desafio diário joga-se sempre a virar 1 carta, com voltas ilimitadas.",
+            .fourColors: "Baralho de 4 cores",
+            .daily: "Desafio Diário",
+            .dailySubtitle: "O mesmo jogo para todos, sempre com solução",
+            .dailyDoneToday: "Hoje já ganhaste",
+            .dailyPlayToday: "Jogar o de Hoje",
+            .dailyStreak: "Dias seguidos",
+            .dailyWon: "Ganhos",
+            .today: "Hoje",
+            .dailyRules: "Todos os dias há um jogo novo, igual para todos e sempre com solução. Podes jogar também os dias anteriores.",
+            .dailyReplaceTitle: "Trocar de desafio?",
+            .dailyReplaceMessage: "Tens outro dia a meio. Se começares este, perdes esse progresso.",
+            .previousMonth: "Mês anterior",
+            .nextMonth: "Mês seguinte",
+            .restart: "Recomeçar Este Jogo",
+            .restartShort: "Recomeçar",
+            .replayDeal: "Repetir Este Jogo",
+            .review: "Onde Falhei?",
+            .reviewing: "A rever o jogo…",
+            .share: "Partilhar",
+            .shareDaily: "Desafio diário da iVidiSolitaire (%@): %@ em %d jogadas.",
+            .dailyComplete: "Desafio concluído!",
+            .recommended: "Sugestão do treinador",
+            .recommendedReason: "%d avisos recentes na mesa",
+            .foundation: "Fundação",
         ],
         .english: [
-            .appName: "iVidiSolitaire",
             .newGame: "New Game",
             .continueGame: "Continue",
             .undo: "Undo",
@@ -189,7 +234,7 @@ enum L10n {
             .recycles: "Passes Through the Deck",
             .unlimited: "Unlimited",
             .limited: "Limited",
-            .recycleLimit: "Maximum passes",
+            .recycleLimit: "Maximum redeals",
             .appearance: "Appearance",
             .systemMode: "System",
             .lightMode: "Light",
@@ -248,12 +293,36 @@ enum L10n {
             .lessonCompleteMessage: "Now try it in a real game: the coach tells you when there's a better move.",
             .keyIdea: "The idea",
             .coach: "Coach at the table",
-            .gameCenter: "Game Center",
             .leaderboards: "Game Center Leaderboards",
-            .backToAcademy: "Academy",
             .tryAgainHint: "Try again.",
             .yourTurn: "Make the move on the board.",
             .privacyPolicy: "Privacy policy",
+            .winnableOnly: "Winnable deals only",
+            .gameFooter: "Winnable deals start with the next game. The daily challenge is always played turning one card, with unlimited passes.",
+            .fourColors: "Four-colour deck",
+            .daily: "Daily Challenge",
+            .dailySubtitle: "The same deal for everyone, always winnable",
+            .dailyDoneToday: "Won today",
+            .dailyPlayToday: "Play Today's",
+            .dailyStreak: "Day streak",
+            .dailyWon: "Won",
+            .today: "Today",
+            .dailyRules: "A new deal every day, the same for everyone and always winnable. You can play earlier days too.",
+            .dailyReplaceTitle: "Switch challenge?",
+            .dailyReplaceMessage: "You have another day in progress. Starting this one discards it.",
+            .previousMonth: "Previous month",
+            .nextMonth: "Next month",
+            .restart: "Restart This Deal",
+            .restartShort: "Restart",
+            .replayDeal: "Replay This Deal",
+            .review: "Where Did It Go Wrong?",
+            .reviewing: "Looking back at the game…",
+            .share: "Share",
+            .shareDaily: "iVidiSolitaire daily challenge (%@): %@ in %d moves.",
+            .dailyComplete: "Challenge complete!",
+            .recommended: "Coach suggests",
+            .recommendedReason: "%d recent warnings at the table",
+            .foundation: "Foundation",
         ],
     ]
 
@@ -265,12 +334,20 @@ enum L10n {
         switch language {
         case .portuguese:
             let ranks = ["Ás", "Dois", "Três", "Quatro", "Cinco", "Seis", "Sete", "Oito", "Nove", "Dez", "Valete", "Dama", "Rei"]
-            let suits: [Suit: String] = [.hearts: "Copas", .diamonds: "Ouros", .clubs: "Paus", .spades: "Espadas"]
-            return "\(ranks[card.rank.rawValue - 1]) de \(suits[card.suit]!)"
+            return "\(ranks[card.rank.rawValue - 1]) de \(suitName(card.suit, language))"
         case .english:
             let ranks = ["Ace", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King"]
-            let suits: [Suit: String] = [.hearts: "Hearts", .diamonds: "Diamonds", .clubs: "Clubs", .spades: "Spades"]
-            return "\(ranks[card.rank.rawValue - 1]) of \(suits[card.suit]!)"
+            return "\(ranks[card.rank.rawValue - 1]) of \(suitName(card.suit, language))"
+        }
+    }
+
+    static func suitName(_ suit: Suit, _ language: AppLanguage) -> String {
+        let pt = language == .portuguese
+        switch suit {
+        case .hearts: return pt ? "Copas" : "Hearts"
+        case .diamonds: return pt ? "Ouros" : "Diamonds"
+        case .clubs: return pt ? "Paus" : "Clubs"
+        case .spades: return pt ? "Espadas" : "Spades"
         }
     }
 
@@ -287,25 +364,48 @@ enum L10n {
         String(format: t(key, language), arguments: args)
     }
 
+    /// Portuguese says "a Dama" but "o Rei", "o 5".
+    private static func article(_ card: Card) -> String { card.rank == .queen ? "a" : "o" }
+
+    static func cardBackName(_ style: CardBackStyle, _ language: AppLanguage) -> String {
+        let pt = language == .portuguese
+        switch style {
+        case .ember: return pt ? "Brasa" : "Ember"
+        case .crimson: return pt ? "Carmim" : "Crimson"
+        case .navy: return pt ? "Azul-marinho" : "Navy"
+        case .emerald: return pt ? "Esmeralda" : "Emerald"
+        case .onyx: return pt ? "Ónix" : "Onyx"
+        }
+    }
+
+    /// Where a hint points, for VoiceOver (on screen it's a glow around the pile).
+    static func pileName(_ pile: PileKind, _ language: AppLanguage) -> String {
+        switch pile {
+        case .stock, .waste: return t(.stock, language)
+        case .foundation(let suit): return "\(t(.foundation, language)), \(suitName(suit, language))"
+        case .tableau(let column): return "\(language == .portuguese ? "coluna" : "column") \(column + 1)"
+        }
+    }
+
     static func coachText(_ kind: CoachTip.Kind, _ language: AppLanguage) -> String {
         let pt = language == .portuguese
         switch kind {
         case .verdict(let verdict):
             switch verdict {
             case .foundationTooSoon(let waiting):
-                return pt ? "Cuidado: o \(waiting.shortName) só cabia nessa carta. Agora ficou sem sítio."
+                return pt ? "Cuidado: \(article(waiting)) \(waiting.shortName) só cabia nessa carta. Agora ficou sem sítio."
                           : "Careful: the \(waiting.shortName) could only go on that card. Now it has nowhere to go."
             case .emptiedWithoutKing:
                 return pt ? "Esvaziaste uma coluna sem nenhum Rei à vista para a ocupar."
                           : "You emptied a column with no King in sight to fill it."
             case .missedTallerColumn(let card):
-                return pt ? "Havia uma coluna com mais cartas escondidas: o \(card.shortName) abria essa."
+                return pt ? "Havia uma coluna com mais cartas escondidas: \(article(card)) \(card.shortName) abria essa."
                           : "Another column had more hidden cards: the \(card.shortName) would have opened it."
             case .missedReveal(let card):
-                return pt ? "Havia uma jogada melhor: o \(card.shortName) revelava uma carta escondida."
+                return pt ? "Havia uma jogada melhor: \(article(card)) \(card.shortName) revelava uma carta escondida."
                           : "There was a better move: the \(card.shortName) would have revealed a hidden card."
             case .drewWithMoves(let card):
-                return pt ? "Antes de virar o monte, vê o tabuleiro: o \(card.shortName) tinha jogada."
+                return pt ? "Antes de virar o monte, vê o tabuleiro: \(article(card)) \(card.shortName) tinha jogada."
                           : "Before turning the stock, check the board: the \(card.shortName) had a move."
             case .uncoveredFoundationCard:
                 return pt ? "Bem visto! Destapaste uma carta para a fundação." : "Well spotted! You uncovered a card for the foundation."
@@ -315,17 +415,34 @@ enum L10n {
         case .hint(let reason):
             switch reason {
             case .toFoundation(let card):
-                return pt ? "Manda o \(card.shortName) para a fundação." : "Send the \(card.shortName) to the foundation."
+                return pt ? "Manda \(article(card)) \(card.shortName) para a fundação." : "Send the \(card.shortName) to the foundation."
             case .reveal(let card):
-                return pt ? "Move o \(card.shortName) para revelar uma carta escondida." : "Move the \(card.shortName) to reveal a hidden card."
+                return pt ? "Move \(article(card)) \(card.shortName) para revelar uma carta escondida." : "Move the \(card.shortName) to reveal a hidden card."
             case .fromWaste(let card):
-                return pt ? "Usa o \(card.shortName) do monte." : "Use the \(card.shortName) from the waste."
+                return pt ? "Usa \(article(card)) \(card.shortName) das cartas viradas." : "Use the \(card.shortName) from the waste."
             case .uncover(let card):
-                return pt ? "Move o \(card.shortName) para destapar uma carta para a fundação." : "Move the \(card.shortName) to uncover a card for the foundation."
+                return pt ? "Move \(article(card)) \(card.shortName) para destapar uma carta para a fundação." : "Move the \(card.shortName) to uncover a card for the foundation."
             case .freeColumn(let card):
-                return pt ? "Move o \(card.shortName) para libertar uma coluna para um Rei." : "Move the \(card.shortName) to free a column for a King."
+                return pt ? "Move \(article(card)) \(card.shortName) para libertar uma coluna para um Rei." : "Move the \(card.shortName) to free a column for a King."
             case .drawStock:
                 return pt ? "Não há jogadas no tabuleiro: vira o monte." : "No moves on the board: turn the stock."
+            case .drawForPlan:
+                return pt ? "Vira o monte: a carta de que precisas está lá." : "Turn the stock: the card you need is in there."
+            case .prepare(let card):
+                return pt ? "Move \(article(card)) \(card.shortName) para abrir caminho à jogada seguinte." : "Move the \(card.shortName) to set up the next move."
+            }
+        case .review(let result):
+            switch result {
+            case .rewound(1):
+                return pt ? "Voltaste 1 jogada atrás. Daqui ainda dá para ganhar: segue as dicas ou tenta à tua maneira."
+                          : "You're 1 move back. It can still be won from here: follow the hints or try your own way."
+            case .rewound(let moves):
+                return pt ? "Voltaste \(moves) jogadas atrás. Daqui ainda dá para ganhar: segue as dicas ou tenta à tua maneira."
+                          : "You're \(moves) moves back. It can still be won from here: follow the hints or try your own way."
+            case .stillWinnable:
+                return pt ? "Ainda não falhaste: este jogo continua a ter solução. Segue as dicas." : "Nothing went wrong yet: this game can still be won. Follow the hints."
+            case .notFound:
+                return pt ? "Não encontrei nenhuma solução para este jogo." : "I couldn't find a way to win this game."
             }
         }
     }

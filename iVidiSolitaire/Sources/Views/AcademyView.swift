@@ -6,6 +6,7 @@ struct AcademyView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var stars = AcademyProgress.stars()
     @State private var openLesson: Lesson?
+    @State private var suggestion = CoachLog.suggestion()
 
     private var lang: AppLanguage { appSettings.language }
     private var theme: TableTheme { appSettings.tableTheme }
@@ -17,6 +18,7 @@ struct AcademyView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     progressCard
+                    if let suggestion { suggestionCard(suggestion.lesson, warnings: suggestion.count) }
                     ForEach(Array(Academy.lessons.enumerated()), id: \.element.id) { index, lesson in
                         Button { openLesson = lesson } label: { lessonRow(lesson, number: index + 1) }
                             .buttonStyle(.plain)
@@ -26,14 +28,46 @@ struct AcademyView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
+            .environment(\.colorScheme, theme.surfaceScheme(colorScheme))
         }
         .navigationTitle(L10n.t(.academy, lang))
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .sheet(item: $openLesson, onDismiss: { stars = AcademyProgress.stars() }) { lesson in
+        .toolbarColorScheme(theme.surfaceScheme(colorScheme), for: .navigationBar)
+        .sheet(item: $openLesson, onDismiss: refresh) { lesson in
             LessonView(lesson: lesson).environmentObject(appSettings)
         }
-        .onAppear { stars = AcademyProgress.stars() }
+        .onAppear(perform: refresh)
+    }
+
+    private func refresh() {
+        stars = AcademyProgress.stars()
+        suggestion = CoachLog.suggestion()
+    }
+
+    /// The lesson behind the mistakes the coach has been pointing out in real games.
+    private func suggestionCard(_ lesson: Lesson, warnings: Int) -> some View {
+        Button { openLesson = lesson } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "target")
+                    .font(.title2)
+                    .foregroundStyle(Theme.accentGradient)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t(.recommended, lang)).font(.caption.weight(.bold)).opacity(0.75)
+                    Text(lesson.title(lang)).font(.headline)
+                    Text(L10n.format(.recommendedReason, lang, warnings)).font(.caption).opacity(0.75)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).opacity(0.5)
+            }
+            .foregroundStyle(textColor)
+            .padding(14)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.ember.opacity(0.6), lineWidth: 1.5))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
     }
 
     private var progressCard: some View {
@@ -210,6 +244,7 @@ struct ExerciseFlowView: View {
                 if index + 1 < lesson.exercises.count {
                     index += 1
                 } else {
+                    CoachLog.clear(lesson.id)
                     GameCenter.shared.reportAcademy(
                         completedLessons: AcademyProgress.completedLessons(),
                         totalLessons: Academy.lessons.count

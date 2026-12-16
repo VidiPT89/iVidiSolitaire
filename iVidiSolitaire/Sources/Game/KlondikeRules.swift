@@ -171,6 +171,7 @@ extension GameState {
             score = max(0, score - 20)
         } else {
             let count = settings.drawMode == .drawOne ? 1 : 3
+            if settings.drawMode == .drawOne { drewOne = true }
             for _ in 0..<min(count, stock.count) {
                 var card = stock.removeLast()
                 card.isFaceUp = true
@@ -261,17 +262,6 @@ extension GameState {
 
         result += freeing
         return result
-    }
-
-    /// True when no useful move exists and no card still to come from the stock/waste
-    /// could ever be played on the current board.
-    func isStuck(_ settings: GameSettings) -> Bool {
-        guard !isWon, usefulMoves().isEmpty else { return false }
-        let canCycle = !stock.isEmpty || canRecycle(settings)
-        let upcoming = canCycle ? stock + waste : []
-        return !upcoming.contains { card in
-            canPlaceOnFoundation(card) || tableau.indices.contains { Self.canStack(card, on: tableau[$0].last) }
-        }
     }
 
     /// The lowest-ranked card that can go to a foundation right now (waste top or a tableau top).

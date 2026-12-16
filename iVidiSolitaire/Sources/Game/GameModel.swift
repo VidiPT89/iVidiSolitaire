@@ -14,9 +14,18 @@ struct CoachTip: Equatable, Identifiable {
     enum Kind: Equatable {
         case verdict(CoachVerdict)
         case hint(HintReason)
+        case review(ReviewResult)
     }
     let id: Int
     let kind: Kind
+}
+
+/// What looking back at the game found.
+enum ReviewResult: Equatable {
+    /// The board was taken back this many moves, to where the game could still be won.
+    case rewound(moves: Int)
+    case stillWinnable
+    case notFound
 }
 
 /// How the player is doing on an Academy exercise.
@@ -43,11 +52,12 @@ final class GameClock: ObservableObject {
 @MainActor
 final class GameModel: ObservableObject {
     @Published private(set) var state: GameState {
-        didSet { if exercise == nil { GameStateStore.saveState(state) } }
+        didSet { if exercise == nil { GameStateStore.saveState(state, slot) } }
     }
     @Published var settings: GameSettings {
         didSet {
             if exercise == nil { GameStateStore.saveSettings(settings) }
+            plan.removeAll()
             evaluate()
         }
     }
@@ -67,13 +77,21 @@ final class GameModel: ObservableObject {
     /// Set when this model runs an Academy exercise: nothing is saved, timed or recorded.
     let exercise: Exercise?
 
+    let slot: GameSlot
+    /// Looking for the turning point; the board waits for the answer.
+    @Published private(set) var isReviewing = false
+
     private var undoStack: [GameState] = []
+    /// The rest of the sequence the hint is walking the player through.
+    private var plan: [PlayerAction] = []
+    private var loggedWarnings: [CoachVerdict] = []
     private var timer: Timer?
     private var isPaused = false
     private var winRecorded = false
     private var flightToken = 0
     private var hintTask: Task<Void, Never>?
     private var tipTask: Task<Void, Never>?
+    private var reviewTask: Task<Void, Never>?
     private var tipCounter = 0
     private var practiceMistakes = 0
     private var practiceHintUsed = false
@@ -81,30 +99,40 @@ final class GameModel: ObservableObject {
     private let haptics = HapticsPlayer()
     private let sounds = SoundPlayer()
 
-    init(settings: GameSettings? = nil, startFresh: Bool = false) {
+    init(settings: GameSettings? = nil, slot: GameSlot = .main, startFresh: Bool = false) {
         self.exercise = nil
+        self.slot = slot
         self.settings = settings ?? GameStateStore.loadSettings() ?? GameSettings()
-        let saved = GameStateStore.loadState().flatMap { $0.isWon ? nil : $0 }
+        let saved = GameStateStore.loadState(slot).flatMap { $0.isWon ? nil : $0 }
         if !startFresh, let saved {
             self.state = saved
-            undoStack = GameStateStore.loadHistory(for: saved)
+            undoStack = GameStateStore.loadHistory(for: saved, slot)
             clock.seconds = saved.elapsedSeconds
             evaluate()
             if saved.moves > 0 { startTimer() }
         } else {
             self.state = saved ?? GameState()
-            newGame()
+            switch slot {
+            case .main: newGame()
+            case .daily(let day): start(DailyChallenge.deal(for: day), isReplay: DailyChallenge.results()[day] != nil)
+            }
         }
     }
 
     /// Starts an Academy exercise on its prepared position.
     init(exercise: Exercise) {
         self.exercise = exercise
+        self.slot = .main
         self.settings = GameSettings()
         self.state = exercise.makeState()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty && !isAutoCompleting }
+    var canUndo: Bool { !undoStack.isEmpty && !state.isWon && !isAutoCompleting && !isReviewing }
+    var isDaily: Bool { slot != .main }
+    /// The rules this game is played by: the daily challenge has its own.
+    var rules: GameSettings { isDaily ? DailyChallenge.settings : settings }
+    var canRestart: Bool { state.seed != nil && state.moves > 0 && !state.isWon && !isAutoCompleting && !isReviewing }
+    private var isLocked: Bool { isAutoCompleting || isReviewing || practiceSolved }
 
     /// 3 stars without mistakes or help, 2 with one slip or the answer shown, 1 otherwise.
     var practiceStars: Int {
@@ -118,14 +146,57 @@ final class GameModel: ObservableObject {
 
     func newGame() {
         recordAbandonIfInProgress()
+        let seed = UInt64.random(in: 0...UInt64.max)
+        start(settings.winnableOnly ? Deals.winnable(from: seed, settings: settings) : Deals.deal(seed: seed))
+    }
+
+    /// Deals the game that was just won again. It no longer counts for records or statistics.
+    func replay() {
+        guard let seed = state.seed else { return newGame() }
+        start(Deals.deal(seed: seed), isReplay: true)
+    }
+
+    private func start(_ deal: GameState, isReplay: Bool = false) {
+        var deal = deal
+        deal.isReplay = isReplay
         stopTimer()
         undoStack.removeAll()
+        plan.removeAll()
+        loggedWarnings.removeAll()
+        dismissTip()
         winResult = nil
         winRecorded = false
         isAutoCompleting = false
         shakeCounts.removeAll()
         clock.seconds = 0
-        commit(.newDeal(), sound: { $0.deal() })
+        commit(deal, sound: { $0.deal() })
+    }
+
+    /// Puts every card back where it was dealt. Like undoing everything: the clock keeps running,
+    /// and it can itself be undone.
+    func restart() {
+        guard canRestart, let opening = openingPosition() else { return }
+        plan.removeAll()
+        dismissTip()
+        commit(opening, recordUndo: true, sound: { $0.shuffle() })
+        haptics.light()
+    }
+
+    /// The deal this game started from, built with the cards already on the table so they fly home.
+    private func openingPosition() -> GameState? {
+        guard let seed = state.seed else { return nil }
+        let cards = Dictionary(uniqueKeysWithValues: GameState.allPiles.flatMap { state.pile($0) }.map { ($0.code, $0) })
+        func same(_ card: Card) -> Card {
+            guard var existing = cards[card.code] else { return card }
+            existing.isFaceUp = card.isFaceUp
+            return existing
+        }
+        var opening = Deals.deal(seed: seed)
+        opening.tableau = opening.tableau.map { $0.map(same) }
+        opening.stock = opening.stock.map(same)
+        opening.isReplay = state.isReplay
+        opening.undosUsed = state.undosUsed + 1
+        return opening
     }
 
     // MARK: - Timer
@@ -146,12 +217,13 @@ final class GameModel: ObservableObject {
     /// Stops the clock and saves the time played, e.g. when the app goes to the background.
     func pause() {
         isPaused = true
+        reviewTask?.cancel()
         stopTimer()
         guard exercise == nil, !state.isWon else { return }
         if state.elapsedSeconds != clock.seconds {
             state.elapsedSeconds = clock.seconds
         }
-        GameStateStore.saveHistory(undoStack, for: state)
+        GameStateStore.saveHistory(undoStack, for: state, slot)
     }
 
     func resume() {
@@ -180,7 +252,8 @@ final class GameModel: ObservableObject {
             return flightToken
         }
         state = newState
-        launch(newFlights)
+        // With Reduce Motion on, cards simply appear in their new place.
+        if !UIAccessibility.isReduceMotionEnabled { launch(newFlights) }
         sound?(sounds)
         clearHint()
         evaluate()
@@ -204,6 +277,8 @@ final class GameModel: ObservableObject {
 
     func undo() {
         guard canUndo, var previous = undoStack.popLast() else { return }
+        plan.removeAll()
+        dismissTip()
         winResult = nil
         previous.undosUsed = state.undosUsed + 1
         commit(previous, sound: { $0.cardPlace() })
@@ -213,9 +288,9 @@ final class GameModel: ObservableObject {
     // MARK: - Stock
 
     func drawFromStock() {
-        guard !isAutoCompleting, !practiceSolved else { return }
+        guard !isLocked else { return }
         var next = state
-        guard next.draw(settings) else {
+        guard next.draw(rules) else {
             haptics.invalid()
             return
         }
@@ -240,7 +315,7 @@ final class GameModel: ObservableObject {
     /// were released, so they fly from the finger to their slot instead of from their old pile.
     @discardableResult
     func tryMove(cardID: UUID, from source: PileKind, to destination: PileKind, startRects: [UUID: CGRect] = [:]) -> Bool {
-        guard !isAutoCompleting, !practiceSolved else { return false }
+        guard !isLocked else { return false }
         let move = Move(cardID: cardID, source: source, destination: destination)
         var next = state
         guard next.apply(move) else { return false }
@@ -257,7 +332,7 @@ final class GameModel: ObservableObject {
 
     /// A single tap: send the card wherever it's most useful, or shake it if it can't go anywhere.
     func smartMove(cardID: UUID, from source: PileKind) {
-        guard !isAutoCompleting, !practiceSolved else { return }
+        guard !isLocked else { return }
         if let destination = practiceDestination(for: cardID, from: source) ?? state.bestDestination(for: cardID, from: source),
            tryMove(cardID: cardID, from: source, to: destination) {
             return
@@ -274,16 +349,24 @@ final class GameModel: ObservableObject {
             haptics.won()
             return
         }
-        guard AppPreferences.coachEnabled, let verdict = before.coachVerdict(for: action) else { return }
+        let followedPlan = action == plan.first
+        if followedPlan { plan.removeFirst() } else { plan.removeAll() }
+        guard AppPreferences.coachEnabled, !followedPlan,
+              let verdict = before.coachVerdict(for: action, settings: rules) else { return }
+        // The same slip repeated (turning the stock past the same card) only counts once a game.
+        if !verdict.isPraise, !loggedWarnings.contains(verdict) {
+            loggedWarnings.append(verdict)
+            CoachLog.record(verdict.lessonID)
+        }
         showTip(.verdict(verdict))
     }
 
-    private func showTip(_ kind: CoachTip.Kind) {
+    private func showTip(_ kind: CoachTip.Kind, seconds: Double = 4.5) {
         tipCounter += 1
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { coachTip = CoachTip(id: tipCounter, kind: kind) }
         tipTask?.cancel()
         tipTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             withAnimation { self?.coachTip = nil }
         }
@@ -334,7 +417,7 @@ final class GameModel: ObservableObject {
             flightToken += 1
             return CardFlight(token: flightToken, fromCard: card, toCard: card, from: slot, to: slot, fromRect: rect, delay: 0)
         }
-        launch(backFlights)
+        if !UIAccessibility.isReduceMotionEnabled { launch(backFlights) }
         haptics.invalid()
     }
 
@@ -346,23 +429,37 @@ final class GameModel: ObservableObject {
     // MARK: - Hint
 
     func requestHint() {
-        guard !isAutoCompleting, !practiceSolved else { return }
+        guard !isLocked else { return }
         if let exercise {
             practiceHintUsed = true
             showPracticeAnswer(exercise)
-        } else if let move = state.usefulMoves().first, let location = state.location(of: move.cardID) {
-            let ids = state.pile(location.pile)[location.index...].map(\.id)
-            hint = Hint(cardIDs: Set(ids), destination: move.destination)
-            showTip(.hint(state.hintReason(for: move)))
-        } else if !state.stock.isEmpty || state.canRecycle(settings) {
-            hint = Hint(stock: true)
-            showTip(.hint(.drawStock))
         } else {
-            hint = nil
-            haptics.invalid()
-            return
+            if plan.isEmpty { plan = state.advice(rules) }
+            guard let action = plan.first, let reason = point(at: action) else {
+                hint = nil
+                haptics.invalid()
+                return
+            }
+            showTip(.hint(reason))
         }
         haptics.light()
+        fadeHint()
+    }
+
+    /// Highlights what `action` plays, and returns why it's worth playing.
+    private func point(at action: PlayerAction) -> HintReason? {
+        switch action {
+        case .draw:
+            hint = Hint(stock: true)
+            return state.usefulMoves().isEmpty ? .drawStock : .drawForPlan
+        case .move(let move):
+            guard let location = state.location(of: move.cardID) else { return nil }
+            hint = Hint(cardIDs: Set(state.pile(location.pile)[location.index...].map(\.id)), destination: move.destination)
+            return state.hintReason(for: move)
+        }
+    }
+
+    private func fadeHint() {
         hintTask?.cancel()
         hintTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_600_000_000)
@@ -394,8 +491,8 @@ final class GameModel: ObservableObject {
     /// Only the banners animate when these flip; the rest of the board isn't caught in the animation.
     private func evaluate() {
         guard exercise == nil else { return }
-        let available = !isAutoCompleting && state.autoCompletePlan(settings) != nil
-        let stuck = !isAutoCompleting && state.isStuck(settings)
+        let available = !isAutoCompleting && state.autoCompletePlan(rules) != nil
+        let stuck = !isAutoCompleting && state.isStuck(rules)
         guard available != autoCompleteAvailable || stuck != isStuck else { return }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
             autoCompleteAvailable = available
@@ -404,8 +501,9 @@ final class GameModel: ObservableObject {
     }
 
     func autoComplete() {
-        guard !isAutoCompleting, let plan = state.autoCompletePlan(settings) else { return }
+        guard !isLocked, let plan = state.autoCompletePlan(rules) else { return }
         undoStack.append(state)
+        self.plan.removeAll()
         isAutoCompleting = true
         autoCompleteAvailable = false
         Task { @MainActor [weak self] in
@@ -426,13 +524,54 @@ final class GameModel: ObservableObject {
                 haptics.light()
                 try? await Task.sleep(nanoseconds: 95_000_000)
             case .draw:
-                guard next.draw(settings) else { break }
+                guard next.draw(rules) else { break }
                 commit(next, sound: { $0.cardFlip() })
                 try? await Task.sleep(nanoseconds: 140_000_000)
             }
         }
         isAutoCompleting = false
         evaluate()
+    }
+
+    // MARK: - Looking back
+
+    func startReview() {
+        reviewTask = Task { [weak self] in await self?.reviewGame() }
+    }
+
+    /// Takes the board back to the latest position that could still be won, and shows the way on.
+    /// It can be undone like any move.
+    func reviewGame() async {
+        guard exercise == nil, !isLocked, !state.isWon else { return }
+        isReviewing = true
+        clearHint()
+        let history = undoStack + [state]
+        let start = history.currentRunStart
+        var positions = Array(history[start...])
+        // Saved games only keep the last moves, so begin with the deal itself when it's missing.
+        if positions[0].moves > 0, let opening = openingPosition() { positions.insert(opening, at: 0) }
+        let rules = rules
+        let found = await Task.detached(priority: .userInitiated) { [positions] in TurningPoint.find(in: positions, settings: rules) }.value
+        isReviewing = false
+        // The player may have left the table meanwhile: a saved game must not change behind their back.
+        guard !Task.isCancelled else { return }
+        guard let found else {
+            showTip(.review(.notFound), seconds: 7)
+            return
+        }
+        if found.index == positions.count - 1 {
+            showTip(.review(.stillWinnable), seconds: 7)
+        } else {
+            let movesBack = state.moves - positions[found.index].moves
+            var target = positions[found.index]
+            target.undosUsed = state.undosUsed + 1
+            commit(target, recordUndo: true, sound: { $0.shuffle() })
+            showTip(.review(.rewound(moves: movesBack)), seconds: 7)
+        }
+        plan = found.solution
+        if let action = plan.first { _ = point(at: action) }
+        fadeHint()
+        haptics.light()
     }
 
     // MARK: - Win
@@ -442,17 +581,21 @@ final class GameModel: ObservableObject {
         winRecorded = true
         stopTimer()
         isAutoCompleting = false
-        let records = statsStore.recordWin(time: clock.seconds, score: state.score, moves: state.moves)
-        GameCenter.shared.reportWin(
-            score: state.score,
-            seconds: clock.seconds,
-            drawThree: settings.drawMode == .drawThree,
-            usedUndo: state.undosUsed > 0,
-            stats: statsStore.load()
-        )
+        var records = (isBestTime: false, isBestScore: false)
+        if !state.isReplay {
+            records = statsStore.recordWin(time: clock.seconds, score: state.score, moves: state.moves)
+            GameCenter.shared.reportWin(
+                score: state.score,
+                seconds: clock.seconds,
+                drawThree: rules.drawMode == .drawThree && !state.drewOne,
+                usedUndo: state.undosUsed > 0,
+                stats: statsStore.load()
+            )
+        }
+        if case .daily(let day) = slot { DailyChallenge.record(clock.seconds, for: day) }
         haptics.won()
         sounds.win()
-        GameStateStore.clearState()
+        GameStateStore.clearState(slot)
         let result = WinResult(
             score: state.score,
             seconds: clock.seconds,
@@ -462,12 +605,14 @@ final class GameModel: ObservableObject {
         )
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 450_000_000)
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { self?.winResult = result }
+            // A new game may already have been dealt.
+            guard let self, self.state.isWon else { return }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { self.winResult = result }
         }
     }
 
     private func recordAbandonIfInProgress() {
-        guard state.moves > 0, !state.isWon else { return }
+        guard state.isInProgress, !state.isReplay, !isDaily else { return }
         statsStore.recordAbandon()
     }
 }
