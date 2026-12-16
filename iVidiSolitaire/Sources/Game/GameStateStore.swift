@@ -13,7 +13,7 @@ enum GameSlot: Equatable {
 /// exactly where the player left off.
 enum GameStateStore {
     /// Swapped for an isolated suite in tests so they never touch the real saved game.
-    static var defaults: UserDefaults = .standard
+    nonisolated(unsafe) static var defaults: UserDefaults = .standard
 
     private static let stateKey = "iVidiSolitaire.savedState"
     private static let historyKey = "iVidiSolitaire.undoHistory"

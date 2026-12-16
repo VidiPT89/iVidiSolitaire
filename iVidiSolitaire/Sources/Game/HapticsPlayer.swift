@@ -5,6 +5,7 @@ import UIKit
 
 /// Haptic feedback for game actions. A no-op on devices without a Taptic Engine,
 /// and when the player turns haptics off.
+@MainActor
 final class HapticsPlayer {
     #if canImport(UIKit)
     private let lightImpact = UIImpactFeedbackGenerator(style: .light)

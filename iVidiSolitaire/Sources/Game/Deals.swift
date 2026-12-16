@@ -39,3 +39,36 @@ enum Deals {
         return deal(seed: seed)
     }
 }
+
+/// Keeps the next winnable deal ready. Finding one can take a moment under the strictest rules,
+/// so it happens in the background while the current game is being played.
+@MainActor
+enum DealQueue {
+    private static var ready: (settings: GameSettings, seed: UInt64)?
+    private static var search: Task<Void, Never>?
+
+    /// A new deal for `settings`, from the one prepared earlier if the rules are still the same.
+    static func next(_ settings: GameSettings) -> GameState {
+        defer { prepare(settings) }
+        if let ready, ready.settings == settings {
+            Self.ready = nil
+            return Deals.deal(seed: ready.seed)
+        }
+        return find(settings)
+    }
+
+    static func prepare(_ settings: GameSettings) {
+        guard settings.winnableOnly, ready?.settings != settings else { return }
+        search?.cancel()
+        search = Task {
+            let seed = await Task.detached(priority: .utility) { find(settings).seed }.value
+            guard !Task.isCancelled, let seed else { return }
+            ready = (settings, seed)
+        }
+    }
+
+    private nonisolated static func find(_ settings: GameSettings) -> GameState {
+        let seed = UInt64.random(in: 0...UInt64.max)
+        return settings.winnableOnly ? Deals.winnable(from: seed, settings: settings) : Deals.deal(seed: seed)
+    }
+}

@@ -301,4 +301,13 @@ final class GameModelTests: XCTestCase {
         XCTAssertNil(game.coachTip)
         XCTAssertEqual(codes(game.state), codes(before))
     }
+
+    func testThePreparedDealFollowsTheRules() async throws {
+        let strict = GameSettings(drawMode: .drawThree)
+        for settings in [GameSettings(), strict, strict, GameSettings()] {
+            let deal = DealQueue.next(settings)
+            XCTAssertNotNil(KlondikeSolver().solve(deal, settings: settings))
+            try await Task.sleep(nanoseconds: 400_000_000)
+        }
+    }
 }

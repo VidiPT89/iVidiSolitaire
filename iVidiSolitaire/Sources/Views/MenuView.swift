@@ -4,6 +4,8 @@ struct MenuView: View {
     @EnvironmentObject var appSettings: AppSettingsStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var showStats = false
@@ -15,6 +17,8 @@ struct MenuView: View {
     @State private var dailyResults = DailyChallenge.results()
     @State private var today = DailyChallenge.day()
 
+    /// iPad: there's room for bigger buttons and logo.
+    private var isLarge: Bool { horizontalSize == .regular && verticalSize == .regular }
     private var lang: AppLanguage { appSettings.language }
     private var theme: TableTheme { appSettings.tableTheme }
     private var textColor: Color { theme.textColor(colorScheme) }
@@ -57,6 +61,7 @@ struct MenuView: View {
                 dailyResults = DailyChallenge.results()
                 today = DailyChallenge.day()
                 standaloneSettings = GameStateStore.loadSettings() ?? GameSettings()
+                DealQueue.prepare(standaloneSettings)
                 withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.7).delay(0.1)) { fanned = true }
                 GameCenter.shared.isMenuVisible = true
             }
@@ -80,6 +85,7 @@ struct MenuView: View {
             }
             .onChange(of: standaloneSettings) { _, newValue in
                 GameStateStore.saveSettings(newValue)
+                DealQueue.prepare(newValue)
             }
         }
         .tint(Theme.ember)
@@ -99,7 +105,7 @@ struct MenuView: View {
         } else {
             VStack(spacing: 18) {
                 Spacer(minLength: 12)
-                logo(size: min(230, height * 0.27))
+                logo(size: min(isLarge ? 340 : 230, height * 0.27))
                 Spacer(minLength: 12)
                 buttons
                 Spacer(minLength: 12)
@@ -138,7 +144,8 @@ struct MenuView: View {
             }
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: 420)
+        .frame(maxWidth: isLarge ? 540 : 420)
+        .dynamicTypeSize(isLarge ? DynamicTypeSize.xLarge... : DynamicTypeSize.xSmall...)
         .padding(.horizontal, 28)
     }
 

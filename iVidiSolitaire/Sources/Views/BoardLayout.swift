@@ -71,7 +71,7 @@ struct BoardLayout: Equatable {
 /// Tracks each pile's on-screen frame in the shared "board" coordinate space, so drag & drop
 /// can hit-test drop locations and the flight layer can place cards exactly.
 struct PileFramePreferenceKey: PreferenceKey {
-    static var defaultValue: [PileKind: CGRect] = [:]
+    static let defaultValue: [PileKind: CGRect] = [:]
     static func reduce(value: inout [PileKind: CGRect], nextValue: () -> [PileKind: CGRect]) {
         value.merge(nextValue()) { _, new in new }
     }

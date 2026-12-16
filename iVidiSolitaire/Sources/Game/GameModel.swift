@@ -146,8 +146,7 @@ final class GameModel: ObservableObject {
 
     func newGame() {
         recordAbandonIfInProgress()
-        let seed = UInt64.random(in: 0...UInt64.max)
-        start(settings.winnableOnly ? Deals.winnable(from: seed, settings: settings) : Deals.deal(seed: seed))
+        start(DealQueue.next(settings))
     }
 
     /// Deals the game that was just won again. It no longer counts for records or statistics.
