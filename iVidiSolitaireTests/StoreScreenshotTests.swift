@@ -44,14 +44,15 @@ final class StoreScreenshotTests: XCTestCase {
         for (language, code) in [(AppLanguage.portuguese, "pt"), (AppLanguage.english, "en")] {
             standard.set(language.rawValue, forKey: "iVidiSolitaire.language")
             for device in devices {
+                let reviewed = await reviewedGame()
                 let screens: [(String, TableTheme, CardBackStyle, () -> AnyView)] = [
                     ("1-academy", .ember, .ember, { AnyView(NavigationStack { AcademyView() }) }),
-                    ("2-exercise", .felt, .crimson, { AnyView(self.exerciseAfterMistake()) }),
-                    ("3-coach", .felt, .ember, { AnyView(self.gameWithCoachTip()) }),
-                    ("4-hint", .ocean, .navy, { AnyView(self.gameWithHint()) }),
-                    ("5-solved", .ember, .ember, { AnyView(self.solvedExercise()) }),
-                    ("7-daily", .ocean, .navy, { AnyView(self.dailyScreen()) }),
-                    ("6-win", .wine, .onyx, { AnyView(self.winScreen()) }),
+                    ("2-coach", .felt, .ember, { AnyView(self.gameWithCoachTip()) }),
+                    ("3-review", .ocean, .navy, { AnyView(NavigationStack { BoardView(game: reviewed) }) }),
+                    ("4-daily", .wine, .onyx, { AnyView(self.dailyScreen()) }),
+                    ("5-exercise", .felt, .crimson, { AnyView(self.exerciseAfterMistake()) }),
+                    ("6-hint", .ember, .emerald, { AnyView(self.gameWithHint()) }),
+                    ("7-win", .wine, .onyx, { AnyView(self.winScreen()) }),
                 ]
                 for (name, theme, back, makeView) in screens {
                     standard.set(theme.rawValue, forKey: "iVidiSolitaire.tableTheme")
@@ -77,7 +78,7 @@ final class StoreScreenshotTests: XCTestCase {
         window.makeKeyAndVisible()
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        try await Task.sleep(nanoseconds: 1_700_000_000) // between two ticks of the clock
         let format = UIGraphicsImageRendererFormat()
         format.scale = device.scale
         format.opaque = true
@@ -114,13 +115,27 @@ final class StoreScreenshotTests: XCTestCase {
         return BoardView(game: game, practice: practice(exercise, lesson: lesson, step: 1))
     }
 
-    private func solvedExercise() -> some View {
-        let lesson = Academy.lesson(id: "kings")!
-        let exercise = lesson.exercises[2]
-        let game = GameModel(exercise: exercise)
-        let king = game.state.tableau[6].last!
-        game.tryMove(cardID: king.id, from: .tableau(6), to: .tableau(3))
-        return BoardView(game: game, practice: practice(exercise, lesson: lesson, step: 3))
+    /// A game lost a few moves after it could still be won, already taken back to that point.
+    private func reviewedGame() async -> GameModel {
+        let settings = GameSettings()
+        var state = Deals.winnable(from: 33 * 977, settings: settings)
+        state.elapsedSeconds = 214
+        GameStateStore.clearState()
+        GameStateStore.saveState(state)
+        let game = GameModel()
+        for _ in 0..<200 {
+            guard !game.autoCompleteAvailable, let action = game.state.advice(settings).first else { break }
+            switch action {
+            case .draw: game.drawFromStock()
+            case .move(let move): game.tryMove(cardID: move.cardID, from: move.source, to: move.destination)
+            }
+        }
+        XCTAssertTrue(game.isStuck)
+        await game.reviewGame()
+        game.pause()
+        // No lesson suggestion from the moves played here.
+        Academy.lessons.forEach { CoachLog.clear($0.id) }
+        return game
     }
 
     /// The first fixed-shuffle position, a few moves in, that matches `condition`.
@@ -170,7 +185,7 @@ final class StoreScreenshotTests: XCTestCase {
     private func winScreen() -> some View {
         ZStack {
             TableBackground(theme: .wine, scheme: .dark)
-            WinOverlay(result: WinResult(score: 735, seconds: 251, moves: 118, isBestTime: true, isBestScore: false), onPlayAgain: {}, onMenu: {})
+            WinOverlay(result: WinResult(score: 735, seconds: 251, moves: 118, isBestTime: true, isBestScore: false), onPlayAgain: {}, onReplay: {}, onMenu: {})
         }
     }
 }
